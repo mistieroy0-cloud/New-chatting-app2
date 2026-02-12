@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Time Pass - Friend</title>
+    
+    <style>
+        :root { --wa-green: #075E54; --wa-light-green: #25D366; --bg-color: #ECE5DD; }
+        body { margin: 0; font-family: 'Segoe UI', sans-serif; background: var(--bg-color); }
+        
+        /* Header & Download Section */
+        .top-bar { background: var(--wa-green); color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
+        .install-btn { background: var(--wa-light-green); color: white; border: none; padding: 8px 15px; border-radius: 20px; font-weight: bold; cursor: pointer; animation: pulse 2s infinite; }
+        
+        /* Gender Selection Tabs */
+        .tabs { display: flex; background: var(--wa-green); border-bottom: 3px solid white; }
+        .tab { flex: 1; text-align: center; padding: 12px; color: rgba(255,255,255,0.7); font-weight: bold; cursor: pointer; transition: 0.3s; }
+        .tab.active { color: white; border-bottom: 4px solid white; }
+
+        /* User List Design */
+        .chat-list { padding: 10px; }
+        .user-card { background: white; margin-bottom: 8px; padding: 12px; display: flex; align-items: center; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); position: relative; }
+        .user-avatar { width: 50px; height: 50px; border-radius: 50%; background: #ccc; margin-right: 15px; object-fit: cover; }
+        .user-info { flex: 1; }
+        .user-name { font-weight: bold; font-size: 16px; color: #333; }
+        .online-tag { color: #25D366; font-size: 12px; }
+        .call-icon { color: var(--wa-green); font-size: 24px; cursor: pointer; }
+
+        /* Login Screen */
+        #login-screen { position: fixed; inset: 0; background: white; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+        .login-box { width: 100%; max-width: 350px; text-align: center; }
+        input, select { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ddd; border-radius: 5px; box-sizing: border-box; }
+        .btn-start { background: var(--wa-green); color: white; width: 100%; padding: 12px; border: none; border-radius: 5px; font-size: 16px; cursor: pointer; }
+
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        .hidden { display: none !important; }
+    </style>
+
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+</head>
+<body>
+
+<div id="login-screen">
+    <div class="login-box">
+        <h2 style="color: var(--wa-green);">Time Pass (Friend)</h2>
+        <p>রেজিস্ট্রেশন করুন</p>
+        <input type="text" id="username" placeholder="আপনার নাম লিখুন">
+        <select id="user-gender">
+            <option value="male">আমি ছেলে</option>
+            <option value="female">আমি মেয়ে</option>
+        </select>
+        <button class="btn-start" onclick="register()">অ্যাপে প্রবেশ করুন</button>
+        <p id="admin-login-link" onclick="adminLoginPrompt()" style="font-size: 12px; color: #999; margin-top: 20px; cursor: pointer;">Admin Login</p>
+    </div>
+</div>
+
+<div id="app-content" class="hidden">
+    <div class="top-bar">
+        <span>Time Pass</span>
+        <button class="install-btn" id="installBtn">APP ডাউনলোড</button>
+    </div>
+
+    <div class="tabs">
+        <div class="tab active" id="tab-female" onclick="switchTab('female')">মেয়েদের তালিকা</div>
+        <div class="tab" id="tab-male" onclick="switchTab('male')">ছেলেদের তালিকা</div>
+    </div>
+
+    <div id="wallet-info" style="background: #fff; padding: 10px; text-align: center; font-weight: bold; border-bottom: 1px solid #ddd;">
+        ব্যালেন্স: ৳ <span id="user-balance">0.00</span>
+    </div>
+
+    <div id="chat-list" class="chat-list">
+        </div>
+</div>
+
+<script>
+    // Firebase Setup
+    const firebaseConfig = {
+        apiKey: "AIzaSyATxne5IejhbvXQ4nRAI_ggfR1LzSrx1Fo",
+        authDomain: "sasta-bazaar-5a1f6.firebaseapp.com",
+        databaseURL: "https://sasta-bazaar-5a1f6-default-rtdb.firebaseio.com",
+        projectId: "sasta-bazaar-5a1f6",
+        storageBucket: "sasta-bazaar-5a1f6.firebasestorage.app",
+        messagingSenderId: "109171472455",
+        appId: "1:109171472455:web:e1a20952f4bcb56e0a5962"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let currentUser = null;
+    let currentTab = 'female';
+
+    // ১. ডিভাইস লক এবং লগইন চেক
+    window.onload = function() {
+        const savedID = localStorage.getItem("tp_userid");
+        if (savedID) {
+            db.ref('users/' + savedID).once('value', snap => {
+                if(snap.exists()){
+                    loginSuccess(snap.val(), savedID);
+                }
+            });
+        }
+    };
+
+    function register() {
+        const name = document.getElementById("username").value.trim();
+        const gender = document.getElementById("user-gender").value;
+        if (!name) return alert("দয়া করে নাম লিখুন");
+
+        const userId = "user_" + Date.now();
+        const userData = {
+            name: name,
+            gender: gender,
+            wallet: 0,
+            status: "online",
+            isVerified: gender === 'male'
+        };
+
+        db.ref('users/' + userId).set(userData).then(() => {
+            localStorage.setItem("tp_userid", userId);
+            loginSuccess(userData, userId);
+        });
+    }
+
+    function loginSuccess(userData, userId) {
+        currentUser = { ...userData, id: userId };
+        document.getElementById("login-screen").classList.add("hidden");
+        document.getElementById("app-content").classList.remove("hidden");
+        
+        // অনলাইন স্ট্যাটাস আপডেট
+        db.ref('users/' + userId + '/status').set("online");
+        db.ref('users/' + userId + '/status').onDisconnect().set("offline");
+
+        loadUsers();
+    }
+
+    // ২. ট্যাব পরিবর্তন (ছেলে/মেয়ে ফিল্টার)
+    function switchTab(gender) {
+        currentTab = gender;
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.getElementById('tab-' + gender).classList.add('active');
+        loadUsers();
+    }
+
+    // ৩. রিয়েল টাইম ইউজার লিস্ট
+    function loadUsers() {
+        db.ref('users').on('value', snapshot => {
+            const listDiv = document.getElementById("chat-list");
+            listDiv.innerHTML = "";
+            const users = snapshot.val();
+
+            for (let id in users) {
+                if (users[id].gender === currentTab && id !== currentUser.id) {
+                    const avatar = users[id].gender === 'female' ? 'https://cdn-icons-png.flaticon.com/512/6997/6997662.png' : 'https://cdn-icons-png.flaticon.com/512/3135/3135715.png';
+                    
+                    listDiv.innerHTML += `
+                        <div class="user-card">
+                            <img src="${avatar}" class="user-avatar">
+                            <div class="user-info">
+                                <div class="user-name">${users[id].name}</div>
+                                <div class="online-tag">${users[id].status === 'online' ? '● অনলাইন' : 'অফলাইন'}</div>
+                            </div>
+                            <div class="call-icon" onclick="makeCall('${id}')">📞</div>
+                        </div>
+                    `;
+                }
+            }
+        });
+    }
+
+    // ৪. এডমিন লগইন
+    function adminLoginPrompt() {
+        const pass = prompt("এডমিন পাসওয়ার্ড দিন:");
+        if (pass === "787648255") {
+            alert("এডমিন প্যানেল ওপেন হচ্ছে...");
+            // এখানে এডমিন পেজের লিঙ্ক দিতে পারেন
+        } else {
+            alert("ভুল পাসওয়ার্ড!");
+        }
+    }
+
+    // ৫. অ্যাপ ডাউনলোড বাটন (PWA Logic)
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        document.getElementById('installBtn').style.display = 'block';
+    });
+
+    document.getElementById('installBtn').addEventListener('click', async () => {
+        if (deferredPrompt) {
+            deferredPrompt.prompt();
+            const { outcome } = await deferredPrompt.userChoice;
+            deferredPrompt = null;
+        }
+    });
+
+    function makeCall(targetId) {
+        alert("কল করা হচ্ছে... (ইন্টারনেট কানেকশন চেক করুন)");
+    }
+</script>
+
+</body>
+</html>
